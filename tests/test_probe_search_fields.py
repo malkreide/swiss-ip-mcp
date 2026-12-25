@@ -73,6 +73,11 @@ def test_parteipruefung_sieht_den_namen_und_nicht_die_adresse():
     assert not psf.hat_partei(("InventorBag",), "muster")(satz)
 
 
+def test_fundstellen_nennen_den_ort_und_nicht_den_text():
+    satz = ET.fromstring("<D><Bag><Name>Müller Geheim</Name></Bag></D>")
+    assert psf.fundstellen([satz, ET.fromstring("<D/>")], "Muller") == {"(nirgends)": 1, "D/Bag/Name": 1}
+
+
 def test_zeitraum_ist_halboffen():
     satz = ET.fromstring("<D><A_Date>2026-06-01</A_Date><B_Date>2026-07-01</B_Date></D>")
     assert psf.daten_im_bereich([satz]) == {"A_Date": 1}

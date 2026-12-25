@@ -30,6 +30,7 @@ import asyncio
 import os
 import re
 import sys
+import unicodedata
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from pathlib import Path
@@ -67,6 +68,36 @@ def ohne_nummern(zeile: str) -> str:
     return zaehler + trenner + re.sub(r"\d{4,}", "9999", log)
 
 
+def gefaltet(text: str) -> str:
+    """Klein und ohne Akzente — so sucht die Quelle (`nestle*` = `Nestlé*`)."""
+    return "".join(z for z in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(z))
+
+
+def fundstellen(treffer: list[ET.Element], wort: str) -> dict[str, int]:
+    """In welchen Elementen steht `wort`? Pfade und Anzahl Saetze, keine Texte.
+
+    Fuer Saetze, die eine Pruefung nicht bestehen: Trifft das Feld daneben,
+    oder sucht die Pruefung am falschen Ort? Am 25.12.2026 bestanden nur 2 von
+    20 `Owner`-Treffern, und die Zahl allein beantwortet das nicht.
+    """
+    zaehler: dict[str, int] = {}
+    gesucht = gefaltet(wort)
+    for satz in treffer:
+        orte: set[str] = set()
+
+        def gehe(el: ET.Element, pfad: tuple[str, ...], orte: set[str] = orte) -> None:
+            hier = (*pfad, _local(el.tag))
+            if gesucht in gefaltet(el.text or ""):
+                orte.add("/".join(hier[-5:]))
+            for kind in el:
+                gehe(kind, hier)
+
+        gehe(satz, ())
+        for ort in orte or {"(nirgends)"}:
+            zaehler[ort] = zaehler.get(ort, 0) + 1
+    return dict(sorted(zaehler.items(), key=lambda paar: (-paar[1], paar[0])))
+
+
 def hat_klasse(nummer: int) -> Pruefung:
     def pruefe(satz: ET.Element) -> bool:
         return any(
@@ -86,8 +117,8 @@ def hat_partei(bags: tuple[str, ...], *woerter: str) -> Pruefung:
                     (el.text or "")
                     for el in partei.iter()
                     if _local(el.tag) in ("PersonFullName", "EntityName", "LegalEntityName", "OrganizationName")
-                ).lower()
-                if all(wort.lower() in name for wort in woerter):
+                )
+                if all(gefaltet(wort) in gefaltet(name) for wort in woerter):
                     return True
         return False
 
@@ -184,6 +215,11 @@ def nummern_abfragen(register: str, satz: ET.Element) -> list[tuple[str, str, st
         ]
         if register == "pat" and nummer[:1].isdigit():
             werte += [(f"{name} mit CH davor", f"CH{nummer}", name), (f"{name} mit * davor", f"*{nummer}", name)]
+        if register == "pat" and nummer[:2].isalpha():
+            werte += [
+                (f"{name} mit ?? statt Amtscode", f"??{nummer[2:]}", name),
+                (f"{name} ohne Amtscode", nummer[2:], name),
+            ]
     if anmelde:
         werte += [
             ("ApplicationNumber unveraendert", anmelde, "ApplicationNumber"),
@@ -231,6 +267,11 @@ async def _messen() -> int:
         elif "from=" in abfrage.query:
             zusatz = f"  im Zeitraum: {daten_im_bereich(treffer)}"
         print(f"  {abfrage.register:4}{abfrage.beschreibung:46} {befund(root)}{zusatz}")
+        wort = next((w for w in ("Roche", "Müller", "Nestl", "Zürich") if w in abfrage.query), None)
+        if abfrage.pruefung is not None and wort and "Schule" not in abfrage.query:
+            daneben = [satz for satz in treffer if not abfrage.pruefung(satz)]
+            if daneben:
+                print(f"      nicht erfuellt, «{wort}» steht in: {fundstellen(daneben, wort)}")
 
     print("\n=== Nummernfelder, Werte aus echten Saetzen ===")
     for register, ausgang in (("tm", "<Any>Zürich*</Any>"), ("pat", "<Any>Roche*</Any>")):
