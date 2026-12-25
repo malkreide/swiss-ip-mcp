@@ -5,7 +5,25 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Geaendert
+
+- **`swiss_ip_search_recent_filings` filtert nach dem Anmeldedatum** statt nach
+  der letzten Aenderung am Registereintrag (`LastUpdate`); bei
+  `patent_publication` nach dem Publikationsdatum. Gemessen fuer Juni 2026: 15490
+  geaenderte gegen 2941 angemeldete Marken. Neu waehlt `date_field` zwischen
+  `application`, `grant`, `publication` und `last_update` (bisheriges
+  Verhalten). `date_range` in der Antwort nennt das verwendete Datum.
+
+- **`swiss_ip_get_trademark` und `swiss_ip_get_patent` nehmen auch die Marken-
+  bzw. Patentnummer.** Die Form der Nummer entscheidet, welches Feld gefragt
+  wird. Trifft eine Nummer mehrere Eintraege, kommen alle zurueck.
+
 ### Behoben
+
+- **Klassen-, Inhaber- und Anmeldersuche liefen als Volltext.** Sie fragen
+  jetzt die Registerfelder `NiceClassification`, `Owner` und `Inventor`.
+  Gemessen am 25.12.2026: Klasse 41 fand 337 von 167260 Marken; bei «Stadt
+  Zürich*» gehoerten 6 von 20 Treffern jemand anderem.
 
 - **`swiss_ip_get_quota` lieferte nie eine Zahl.** Die Quelle fuehrt die Werte
   in Attributen (`bytes`, `window`, `mode`), gelesen wurde nur Text: Heraus

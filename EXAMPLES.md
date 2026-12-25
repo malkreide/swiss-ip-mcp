@@ -26,9 +26,9 @@ Warum nützlich: Zeigt das Marken-Portfolio einer öffentlichen Trägerschaft �
 → `swiss_ip_search_trademarks(query="Förderverein*")`
 Warum nützlich: Eine Schulgemeinde oder ein Elternverein kann vor der Wahl eines Namens oder Logos prüfen, ob ähnliche Bezeichnungen bereits registriert sind — vermeidet spätere rechtliche Probleme.
 
-**«Welche Marke steht hinter dieser Anmeldenummer?»**
+**«Welche Marke steht hinter dieser Nummer?»**
 **API-Key nötig:** Ja
-→ `swiss_ip_get_trademark(trademark_number="<ApplicationNumberText aus einem Suchtreffer>")`
+→ `swiss_ip_get_trademark(trademark_number="<Anmelde- oder Markennummer>")`
 Warum nützlich: Ein exakter Nummern-Lookup liefert Status, Inhaber und Waren-/Dienstleistungsklassen — nützlich, um die Herkunft einer Marke transparent nachzuvollziehen.
 
 ## 🗳️ Bevölkerung & öffentliches Interesse
@@ -38,10 +38,10 @@ Warum nützlich: Ein exakter Nummern-Lookup liefert Status, Inhaber und Waren-/D
 → `swiss_ip_search_spc(query="Novartis")`
 Warum nützlich: ESZ verlängern den Patentschutz für Arznei- und Pflanzenschutzmittel — von öffentlichem Interesse etwa bei Fragen zu Medikamentenpreisen und Generika-Verfügbarkeit.
 
-**«Wie viele neue Schweizer Patente wurden im letzten Halbjahr eingetragen?»**
+**«Wie viele Patente wurden im letzten Halbjahr erteilt?»**
 **API-Key nötig:** Ja
-→ `swiss_ip_search_recent_filings(ip_type="patent", date_from="2026-01-01", date_to="2026-07-01")`
-Warum nützlich: Der Datumsbereichs-Filter erlaubt Trend- und Zeitraumanalysen über alle Schutzrechtsarten — Grundlage für Berichterstattung über Innovationsaktivität in der Schweiz.
+→ `swiss_ip_search_recent_filings(ip_type="patent", date_from="2026-01-01", date_to="2026-07-01", date_field="grant")`
+Warum nützlich: Der Datumsbereichs-Filter erlaubt Trend- und Zeitraumanalysen über alle Schutzrechtsarten — Grundlage für Berichterstattung über Innovationsaktivität in der Schweiz. Ohne `date_field` zählt das Anmeldedatum; Patentanmeldungen der letzten rund 18 Monate sind noch nicht veröffentlicht und fehlen dann.
 
 ## 🤖 KI-Interessierte & Entwickler:innen
 
@@ -63,11 +63,11 @@ Warum nützlich: swiss-ip-mcp klärt den markenrechtlichen Status, termdat-mcp d
 | Ich möchte… | Tool(s) | Auth nötig? |
 |---|---|---|
 | Marken per Freitext suchen (Wildcard `*`) | `swiss_ip_search_trademarks` | Ja |
-| Eine Marke über ihre Anmeldenummer abrufen | `swiss_ip_get_trademark` | Ja |
+| Eine Marke über ihre Anmelde- oder Markennummer abrufen | `swiss_ip_get_trademark` | Ja |
 | Alle Marken eines Inhabers/Anmelders finden | `swiss_ip_search_trademarks_by_owner` | Ja |
 | Marken nach Nizza-Klasse (1–45) filtern | `swiss_ip_search_trademarks_by_class` | Ja |
 | Patente per Freitext suchen | `swiss_ip_search_patents` | Ja |
-| Ein Patent über seine Anmeldenummer abrufen | `swiss_ip_get_patent` | Ja |
+| Ein Patent über seine Patent- oder Anmeldenummer abrufen | `swiss_ip_get_patent` | Ja |
 | Patente nach Anmelder oder Erfinder finden | `swiss_ip_search_patents_by_applicant` | Ja |
 | Offizielle Patentpublikationen durchsuchen | `swiss_ip_search_patent_publications` | Ja |
 | Ergänzende Schutzzertifikate (ESZ/SPC) suchen | `swiss_ip_search_spc` | Ja |

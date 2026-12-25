@@ -61,15 +61,15 @@ The real power is natural language. Instead of manually searching the register, 
 | Tool | Function |
 |------|---------|
 | `swiss_ip_search_trademarks` | Free-text trademark search (wildcard `*` supported) |
-| `swiss_ip_get_trademark` | Retrieve a trademark by application number |
+| `swiss_ip_get_trademark` | Retrieve a trademark by application or trademark number |
 | `swiss_ip_search_trademarks_by_owner` | Find all trademarks held by a given owner |
 | `swiss_ip_search_trademarks_by_class` | Filter trademarks by Nice classification class |
 | `swiss_ip_search_patents` | Free-text patent search |
-| `swiss_ip_get_patent` | Retrieve a patent by application number |
+| `swiss_ip_get_patent` | Retrieve a patent by patent or application number |
 | `swiss_ip_search_patents_by_applicant` | Find patents by applicant or inventor name |
 | `swiss_ip_search_patent_publications` | Search patent publications |
 | `swiss_ip_search_spc` | SPC/ESZ search (pharma and plant protection) |
-| `swiss_ip_search_recent_filings` | Filter filings by date range across all domains |
+| `swiss_ip_search_recent_filings` | Filter by application, grant, publication or last-update date across all domains |
 | `swiss_ip_get_quota` | Check remaining API data transfer quota |
 
 ### Resources & Prompts

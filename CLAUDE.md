@@ -451,14 +451,24 @@ Antwort und Anfrage. Was jetzt gilt, ist gemessen und in
 Registerdaten, `RegistrationNumber` oder `ApplicationNumberText` als
 Abfragefeld.
 
-**Die Feldliste steht in den XSD, und die sind öffentlich.** Hier stand, eine
-Marke sei nicht über ihre Registernummer nachschlagbar — geschlossen aus dem
-Schweigen zu `RegistrationNumber`. Das Feld heisst `TradeMarkNumber`
-(`https://schema.ige.ch/xml/datadelivery-trademark-1-0-0.xsd`, gelesen am
-25.12.2026); daneben stehen `Owner`, `NiceClassification`, `ApplicationDate`,
-bei Patenten `PatentNumber`, `Owner`, `Inventor`. Gegen die Quelle gemessen ist
-davon noch keines, und der Server nutzt sie noch nicht. Vor dem nächsten Raten
-bei Feldnamen zuerst das Schema lesen.
+**Die Feldliste steht in den XSD, und die sind öffentlich**
+(`https://schema.ige.ch/xml/datadelivery-trademark-1-0-0.xsd`, ebenso
+`-patent-`, `-spc-`, `-patent-publication-`). Vor dem Raten bei Feldnamen
+zuerst das Schema lesen, dann messen (`shape-probe.yml`, Modus `suchfelder`).
+Gemessen am 25.12.2026 (Läufe 51827229277, 51827427033):
+
+- **Auch der Volltext findet immer etwas.** `<Any>Klasse 41</Any>` gab 337
+  Marken, davon 19 von 20 mit Klasse 41 — es sah richtig aus. Das Feld
+  `NiceClassification` findet 167260. Eine Trefferzahl über null belegt nichts;
+  zu prüfen ist jeder Satz, und die Gesamtzahl gegen das Registerfeld.
+- **Eine Nummer im falschen Feld ist ein Fehler, kein Nulltreffer** (`does not
+  match pattern`), und ein `Or` über beide Felder fällt als Ganzes. Deshalb
+  entscheidet die Form der Nummer das Feld.
+- **Das Patentregister führt den Namen einer Partei oft in `AddressLineText`.**
+  Nur 2 von 20 `Owner`-Treffern für «Roche*» trugen ihn im Namensfeld — das sah
+  nach 90 % Fehltreffern aus und war die Prüfung, die am falschen Ort suchte.
+- **`pat:ApplicationDate` für Juni 2026: 3 Treffer**, `GrantDate` 7202. Die
+  Anmeldungen sind noch nicht veröffentlicht; die Zahl ist kein Rückgang.
 
 Die Rechnung: Jede Antwort kam als `count: 0, total: null` an, auch die mit
 drei Sätzen und 201798 Treffern. Seite 2 war immer Seite 1.
@@ -522,7 +532,7 @@ Zwei Kopplungen halten das zusammen, beide Lehren aus Fehlern:
   desselben Musters gehen auseinander — am 4.10.2026 galt `MUST`, ein
   abgeschnittenes `MUSTER`, als Registerinhalt.
 
-**Messen geht von Hand.** Drei Sonden, alle über `shape-probe.yml` per
+**Messen geht von Hand.** Alle Sonden laufen über `shape-probe.yml` per
 `workflow_dispatch`:
 
 | Modus | Skript | Ausgabe |
@@ -530,6 +540,8 @@ Zwei Kopplungen halten das zusammen, beide Lehren aus Fehlern:
 | `messen` | `scripts/probe_response_shape.py` | Form einer Antwort (Pfade, Attributnamen, Textlängen) ins Log |
 | `aufzeichnen` | `scripts/record_live_fixtures.py` | Fixtures als Artifact, Selbstkontrolle vor dem Schreiben |
 | `anfrageformen` | `scripts/probe_request_forms.py` | Id-Formen, Pagination, Action-Rumpf — je mit Nulllinie |
+| `suchfelder` | `scripts/probe_search_fields.py` | Erfüllen die gelieferten Sätze das Kriterium des Feldes? |
+| `livetests` | `pytest -m live` | Live-Suite auf einem Branch; anders als `live.yml` ohne Issue |
 
 Ein **neuer** Workflow ist erst dispatchbar, wenn seine Datei auf dem
 Default-Branch liegt (sonst `404`); die **Inputs** werden gegen die Fassung des
