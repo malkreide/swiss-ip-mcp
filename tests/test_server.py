@@ -19,6 +19,7 @@ import pytest
 import pytest_asyncio
 from mcp.server.mcpserver.exceptions import ToolError
 
+import swiss_ip_mcp.server as srv
 from swiss_ip_mcp.server import (
     _assert_result_ok,
     _build_patent_pub_search,
@@ -206,26 +207,42 @@ class TestXmlHelpers:
         assert "datadeliverypatentpublication-1.0.0" in xml
         assert 'type="PatentPublicationSearch"' in xml
 
-    def test_nummernabfrage_traegt_den_register_namespace(self):
-        # Die Quelle nannte es selbst: `ApplicationNumber` gehoert in den
-        # Register-Namespace, nicht in den common. `<Id>` fand nie etwas.
-        from swiss_ip_mcp.server import NS_PAT, NS_TM, _number_query
+    @pytest.mark.parametrize(
+        ("eingabe", "feld", "wert"),
+        [
+            ("12345/2020", "ApplicationNumber", "12345/2020"),
+            ("765432", "TradeMarkNumber", "765432"),
+            ("P-765432", "TradeMarkNumber", "765432"),
+            (" 765 432 ", "TradeMarkNumber", "765432"),
+        ],
+    )
+    def test_markennummer_waehlt_das_feld_nach_der_form(self, eingabe, feld, wert):
+        # Im falschen Feld antwortet die Quelle «does not match pattern».
+        # Der Wert geht als Text hinein, nicht als Kind-Element.
+        assert srv._trademark_number_query(eingabe) == f"<tm:{feld}>{wert}</tm:{feld}>"
 
-        marke = _number_query("0012345678", NS_TM, "tm")
-        assert "datadeliverytrademark-1.0.0" in marke
-        assert "<tm:ApplicationNumber" in marke
-        assert "0012345678" in marke
-        assert "<Id>" not in marke
-        patent = _number_query("0012345678", NS_PAT, "pat")
-        assert "datadeliverypatent-1.0.0" in patent
-        assert "<pat:ApplicationNumber" in patent
+    @pytest.mark.parametrize(
+        ("eingabe", "feld", "wert"),
+        [
+            ("CH001234/2020", "ApplicationNumber", "CH001234/2020"),
+            ("001234/2020", "ApplicationNumber", "CH001234/2020"),
+            ("EP12345678", "ApplicationNumber", "EP12345678"),
+            ("EP1234567", "PatentNumber", "EP1234567"),
+            ("ch 712345", "PatentNumber", "CH712345"),
+            ("712345", "PatentNumber", "??712345"),
+        ],
+    )
+    def test_patentnummer_waehlt_das_feld_nach_der_form(self, eingabe, feld, wert):
+        assert srv._patent_number_query(eingabe) == f"<pat:{feld}>{wert}</pat:{feld}>"
 
-    def test_nummer_geht_als_text_nicht_als_kind_element(self):
-        # Mit einem `ApplicationNumberText`-Kind antwortet die Quelle
-        # «Element content can not contain child START_ELEMENT».
-        from swiss_ip_mcp.server import NS_TM, _number_query
-
-        assert "ApplicationNumberText" not in _number_query("1", NS_TM, "tm")
+    def test_registerfelder_liegen_im_register_namespace(self):
+        for bauer, query, ns in (
+            (_build_trademark_search, srv._field_query("tm", "Owner", "A & B"), "datadeliverytrademark-1.0.0"),
+            (_build_patent_search, srv._field_query("pat", "Owner", "A & B"), "datadeliverypatent-1.0.0"),
+        ):
+            feld = next(el for el in _make_root(bauer(query, 3)).iter() if el.tag.endswith("}Owner"))
+            assert ns in feld.tag
+            assert feld.text == "A & B"
 
     def test_build_patent_search(self):
         xml = _build_patent_search("<Any>solar</Any>", page_size=5)
@@ -494,6 +511,80 @@ class TestSpcTools:
             result_str = await swiss_ip_search_spc(params)
             result = result_str.model_dump(exclude_none=True)
             assert "count" in result
+
+
+def _gesendete_query(aufruf: AsyncMock) -> str:
+    """Inhalt von `<Query>` der abgeschickten Anfrage; muss wohlgeformt sein."""
+    xml = aufruf.await_args.args[0]
+    _make_root(xml)
+    return xml.split("<Query>")[1].split("</Query>")[0]
+
+
+class TestSuchfelder:
+    """Welches Feld ein Werkzeug fragt — frueher war es ueberall der Volltext."""
+
+    @pytest.fixture
+    def aufruf(self, monkeypatch):
+        mock = AsyncMock(return_value=_make_root(SAMPLE_TM_XML))
+        monkeypatch.setattr(srv, "_call_api", mock)
+        return mock
+
+    @pytest.mark.asyncio
+    async def test_inhaber(self, aufruf):
+        await swiss_ip_search_trademarks_by_owner(srv.TrademarkOwnerSearchInput(owner_name="Stadt Zürich*"))
+        assert _gesendete_query(aufruf) == "<tm:Owner>Stadt Zürich*</tm:Owner>"
+
+    @pytest.mark.asyncio
+    async def test_anmelder_oder_erfinder(self, aufruf):
+        await swiss_ip_search_patents_by_applicant(srv.PatentApplicantInput(applicant_name="Müller*"))
+        assert _gesendete_query(aufruf) == (
+            "<Or><pat:Owner>Müller*</pat:Owner><pat:Inventor>Müller*</pat:Inventor></Or>"
+        )
+
+    @pytest.mark.asyncio
+    async def test_klasse_allein_und_mit_text(self, aufruf):
+        await swiss_ip_search_trademarks_by_class(srv.TrademarkClassInput(nice_class=41))
+        klasse = "<tm:NiceClassification>41</tm:NiceClassification>"
+        assert _gesendete_query(aufruf) == klasse
+        await swiss_ip_search_trademarks_by_class(srv.TrademarkClassInput(nice_class=41, query="Schule*"))
+        assert _gesendete_query(aufruf) == f"<And>{klasse}<Any>Schule*</Any></And>"
+
+    @pytest.mark.asyncio
+    async def test_nummern_zeigen_mehr_als_einen_treffer(self, aufruf):
+        # Eine Markennummer traf am 25.12.2026 zwei Saetze; `size="1"` haette
+        # den zweiten verschwiegen.
+        await swiss_ip_get_trademark(srv.TrademarkNumberInput(trademark_number="765432"))
+        assert '<Page size="10"/>' in aufruf.await_args.args[0]
+        await swiss_ip_get_patent(srv.PatentNumberInput(patent_number="712345"))
+        assert '<Page size="10"/>' in aufruf.await_args.args[0]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("ip_type", "date_field", "element", "gemeldet"),
+        [
+            ("trademark", None, "tm:ApplicationDate", "application"),
+            ("patent", None, "pat:ApplicationDate", "application"),
+            ("patent_publication", None, "pub:PublicationDate", "publication"),
+            ("spc", None, "spc:ApplicationDate", "application"),
+            ("trademark", "grant", "tm:RegistrationDate", "grant"),
+            ("patent", "grant", "pat:GrantDate", "grant"),
+            ("patent", "publication", "pat:PublicationDate", "publication"),
+            ("spc", "last_update", "LastUpdate", "last_update"),
+        ],
+    )
+    async def test_datumsfeld(self, aufruf, ip_type, date_field, element, gemeldet):
+        ergebnis = await swiss_ip_search_recent_filings(
+            srv.DateRangeInput(ip_type=ip_type, date_from="2026-06-01", date_to="2026-07-01", date_field=date_field)
+        )
+        assert _gesendete_query(aufruf) == f'<{element} from="2026-06-01" to="2026-07-01"/>'
+        assert ergebnis.date_range["date_field"] == gemeldet
+
+    @pytest.mark.parametrize(
+        ("ip_type", "date_field"), [("trademark", "publication"), ("patent_publication", "application")]
+    )
+    def test_unpassendes_datumsfeld_nennt_die_moeglichen(self, ip_type, date_field):
+        with pytest.raises(ValueError, match="Möglich: .*last_update"):
+            srv.DateRangeInput(ip_type=ip_type, date_from="2026-06-01", date_to="2026-07-01", date_field=date_field)
 
 
 class TestCrossDomainTools:
@@ -1402,6 +1493,26 @@ class TestRespxHttpPath:
         srv._token_cache["token"] = None
 
 
+def _knoten(obj, name: str) -> list:
+    """Alle Werte unter dem Schluessel `name`, beliebig tief."""
+    if isinstance(obj, list):
+        return [n for teil in obj for n in _knoten(teil, name)]
+    if not isinstance(obj, dict):
+        return []
+    eigene = obj.get(name, [])
+    return (eigene if isinstance(eigene, list) else [eigene]) + [n for w in obj.values() for n in _knoten(w, name)]
+
+
+def _texte(obj) -> list[str]:
+    if isinstance(obj, str):
+        return [obj]
+    return [t for w in (obj.values() if isinstance(obj, dict) else obj) for t in _texte(w)]
+
+
+def _werte(obj, name: str) -> list[str]:
+    return [w for w in _knoten(obj, name) if isinstance(w, str) and w]
+
+
 @pytest.mark.live
 @pytest.mark.skipif(not LIVE, reason="IGE_USERNAME/IGE_PASSWORD not set – skipping live tests")
 class TestLiveApi:
@@ -1472,6 +1583,76 @@ class TestLiveApi:
         result_str = await swiss_ip_search_spc(params)
         result = result_str.model_dump(exclude_none=True)
         assert "error" not in result
+
+    # Die folgenden Tests pruefen die gelieferten Saetze, nicht nur ihre Zahl:
+    # Auch der Volltext fand immer etwas, nur nicht das Gefragte.
+
+    @pytest.mark.asyncio(loop_scope="class")
+    @pytest.mark.parametrize("klasse", [9, 41])
+    async def test_live_klasse(self, klasse):
+        result = await swiss_ip_search_trademarks_by_class(srv.TrademarkClassInput(nice_class=klasse, page_size=5))
+        assert result.count == 5
+        for satz in result.results:
+            assert str(klasse) in {w.lstrip("0") for w in _werte(satz, "ClassNumber")}
+
+    @pytest.mark.asyncio(loop_scope="class")
+    async def test_live_inhaber(self):
+        result = await swiss_ip_search_trademarks_by_owner(
+            srv.TrademarkOwnerSearchInput(owner_name="Stadt Zürich*", page_size=5)
+        )
+        assert result.count == 5
+        for satz in result.results:
+            assert any("zürich" in w.lower() for w in _texte(satz["Trademark"]["ApplicantBag"]))
+
+    @pytest.mark.asyncio(loop_scope="class")
+    async def test_live_anmelder(self):
+        result = await swiss_ip_search_patents_by_applicant(
+            srv.PatentApplicantInput(applicant_name="Roche*", page_size=5)
+        )
+        assert result.count == 5
+        for satz in result.results:
+            parteien = [bag for name in ("OwnerBag", "InventorBag") for bag in _knoten(satz, name)]
+            assert any("roche" in w.lower() for bag in parteien for w in _texte(bag))
+
+    @pytest.mark.asyncio(loop_scope="class")
+    @pytest.mark.parametrize(
+        ("ip_type", "date_field", "element"),
+        [
+            ("trademark", None, "ApplicationDate"),
+            ("trademark", "grant", "RegistrationDate"),
+            ("patent", None, "FilingDate"),
+            ("patent", "grant", "GrantDate"),
+            ("patent_publication", None, "PublicationDate"),
+            ("spc", None, "SPCFilingDate"),
+        ],
+    )
+    async def test_live_zeitraum(self, ip_type, date_field, element):
+        # Ein weit zurueckliegender Zeitraum: Anmeldungen sind dort veroeffentlicht.
+        von, bis = "2020-01-01", "2020-07-01"
+        result = await swiss_ip_search_recent_filings(
+            srv.DateRangeInput(ip_type=ip_type, date_from=von, date_to=bis, date_field=date_field, page_size=5)
+        )
+        assert result.count > 0
+        for satz in result.results:
+            assert any(von <= w[:10] < bis for w in _werte(satz, element))
+
+    @pytest.mark.asyncio(loop_scope="class")
+    async def test_live_nummern_finden_den_satz_wieder(self):
+        # Je eine Anmelde- und eine Registernummer aus einem echten Satz.
+        marken = await swiss_ip_search_trademarks(srv.TrademarkSearchInput(query="Zürich*", page_size=10))
+        satz = next(s for s in marken.results if _werte(s, "ApplicationNumberText") and _werte(s, "RegistrationNumber"))
+        for feld in ("ApplicationNumberText", "RegistrationNumber"):
+            nummer = _werte(satz, feld)[0]
+            fund = await swiss_ip_get_trademark(srv.TrademarkNumberInput(trademark_number=nummer))
+            assert fund.count > 0, feld
+            assert all(nummer in _werte(s, feld) for s in fund.results), feld
+        patente = await swiss_ip_search_patents(srv.PatentSearchInput(query="Roche*", page_size=10))
+        satz = next(s for s in patente.results if _werte(s, "PatentNumber") and _werte(s, "ApplicationNumberText"))
+        for feld in ("ApplicationNumberText", "PatentNumber"):
+            nummer = _werte(satz, feld)[0]
+            fund = await swiss_ip_get_patent(srv.PatentNumberInput(patent_number=nummer))
+            assert fund.count > 0, feld
+            assert all(nummer in _werte(s, feld) for s in fund.results), feld
 
     @pytest.mark.asyncio(loop_scope="class")
     async def test_live_quota(self):
