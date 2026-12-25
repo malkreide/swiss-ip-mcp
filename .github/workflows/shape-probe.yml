@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "messen (Struktur), aufzeichnen (Fixtures), anfrageformen (Id/Pagination/Action)"
+        description: "messen (Struktur), aufzeichnen (Fixtures), anfrageformen (Id/Pagination/Action), suchfelder (Klasse/Inhaber/Datum/Nummern)"
         required: false
         default: messen
         type: choice
@@ -25,6 +25,7 @@ on:
           - messen
           - aufzeichnen
           - anfrageformen
+          - suchfelder
       only:
         description: "Welche Abfrage messen (nur im Modus messen)"
         required: false
@@ -136,6 +137,24 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           python scripts/probe_request_forms.py 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          status=${PIPESTATUS[0]}
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      # Treffen Klassen-, Inhaber-, Datums- und Nummernfelder, was sie
+      # versprechen? Berichtet werden Zaehler, Anteile und Nummernformen.
+      - name: Suchfelder messen
+        if: inputs.mode == 'suchfelder'
+        env:
+          IGE_USERNAME: ${{ secrets.IGE_USERNAME }}
+          IGE_PASSWORD: ${{ secrets.IGE_PASSWORD }}
+        run: |
+          {
+            echo '## Suchfelder'
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          python scripts/probe_search_fields.py 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
           status=${PIPESTATUS[0]}
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
