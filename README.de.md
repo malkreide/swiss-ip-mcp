@@ -61,15 +61,15 @@ Die eigentliche Stärke liegt in der Sprachsteuerung. Statt manuell im Register 
 | Tool | Funktion |
 |------|---------|
 | `swiss_ip_search_trademarks` | Markensuche nach Freitext (Wildcard `*` möglich) |
-| `swiss_ip_get_trademark` | Marke anhand Anmeldenummer abrufen |
+| `swiss_ip_get_trademark` | Marke anhand Anmelde- oder Markennummer abrufen |
 | `swiss_ip_search_trademarks_by_owner` | Alle Marken eines Inhabers finden |
 | `swiss_ip_search_trademarks_by_class` | Marken nach Nizza-Klasse filtern |
 | `swiss_ip_search_patents` | Patentsuche nach Freitext |
-| `swiss_ip_get_patent` | Patent anhand Anmeldenummer abrufen |
+| `swiss_ip_get_patent` | Patent anhand Patent- oder Anmeldenummer abrufen |
 | `swiss_ip_search_patents_by_applicant` | Patente eines Anmelders oder Erfinders finden |
 | `swiss_ip_search_patent_publications` | Patentpublikationen durchsuchen |
 | `swiss_ip_search_spc` | ESZ/SPC-Suche (Pharma und Pflanzenschutz) |
-| `swiss_ip_search_recent_filings` | Eintragungen nach Datumsbereich filtern (alle Domänen) |
+| `swiss_ip_search_recent_filings` | Nach Anmelde-, Erteilungs-, Publikations- oder Änderungsdatum filtern (alle Domänen) |
 | `swiss_ip_get_quota` | Verbleibendes API-Datenkontingent prüfen |
 
 ### Resources & Prompts

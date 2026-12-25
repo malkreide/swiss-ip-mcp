@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import xml.etree.ElementTree as ET
 import xml.sax.saxutils as saxutils
@@ -27,7 +28,7 @@ from mcp.server.caching import CacheHint
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 from swiss_ip_mcp.logging_config import get_logger, setup_logging
 from swiss_ip_mcp.telemetry import setup_telemetry, traced_tool
@@ -305,34 +306,73 @@ def _build_spc_search(
 </ApiRequest>"""
 
 
-def _number_query(number: str, namespace: str, prefix: str) -> str:
-    """An exact lookup by application number (DRIFT-006).
+def _field_query(prefix: str, field: str, value: str) -> str:
+    """A register field with a text value, e.g. `<tm:Owner>…</tm:Owner>` (DRIFT-006).
 
-    The number field lives in the **register's own** namespace, and the source
-    said so itself. On `<ApplicationNumber>` in the common namespace it answers
+    The field lives in the **register's own** namespace (`tm:`, `pat:`, `spc:`,
+    declared by the builders). In the common namespace the source rejects it
+    and names the right one itself: `Maybe misspelled? -
+    {...datadeliverytrademark-1.0.0}ApplicationNumber` (2026-10-04). The value
+    goes in as plain text; a nested `ApplicationNumberText` fails to parse.
 
-        unexpected element: {...datadeliverycommon-1.0.0}ApplicationNumber
-        Maybe misspelled?
-          - {...datadeliverytrademark-1.0.0}ApplicationNumber
-
-    The builders put `xmlns="{NS_COMMON}"` on the request element, so a bare
-    `<ApplicationNumber>` lands in the wrong namespace. Measured 2026-10-04
-    (runs 37204457180, 37204541287, 37204640122):
-
-    - `<Id>` — the element this server used — returns `total=0` for every
-      number form taken from a real record. It is not the field for register
-      numbers.
-    - `tm:`/`pat:`/`spc:ApplicationNumber` each return exactly one record.
-    - The number goes in as plain text; a nested `ApplicationNumberText` child
-      fails to parse.
-    - `RegistrationNumber` does not exist as a query field, in either
-      namespace. The published schemas name the fields `tm:TradeMarkNumber`
-      and `pat:PatentNumber` instead; neither is measured or used here yet.
-    - `<Any>` with a number does find something (397 and 2 hits), but that is
-      full text across all fields, not identity — a silent imprecision if used
-      as a substitute.
+    Until 2026-12-25 class, owner and applicant searches used `<Any>`, which is
+    full text over every field. Measured that day (runs 51827229277 and
+    51827427033): «Klasse 41» as full text found 337 marks, the field
+    `NiceClassification` 167260; «Stadt Zürich*» as full text returned 6 of 20
+    records whose owner is someone else.
     """
-    return f'<{prefix}:ApplicationNumber xmlns:{prefix}="{namespace}">{_esc(number)}</{prefix}:ApplicationNumber>'
+    return f"<{prefix}:{field}>{_esc(value)}</{prefix}:{field}>"
+
+
+def _trademark_number_query(number: str) -> str:
+    """Application number or trademark number — the form decides.
+
+    The source rejects a number in the wrong field with `does not match
+    pattern`, so an `Or` over both fields fails as a whole (run 51827229277).
+    Application numbers carry a slash (`12345/2020`), trademark numbers never.
+    """
+    value = re.sub(r"\s", "", number).upper().removeprefix("P-")
+    return _field_query("tm", "ApplicationNumber" if "/" in value else "TradeMarkNumber", value)
+
+
+def _patent_number_query(number: str) -> str:
+    """Application number or patent number — the form decides.
+
+    CH application numbers carry a slash (`CH001234/2020`), EP ones have eight
+    digits; patent numbers have at most seven. Both fields demand an office
+    code; `??` is the source's own wildcard for a missing one.
+    """
+    value = re.sub(r"\s", "", number).upper()
+    if value[:1].isdigit():
+        value = ("CH" if "/" in value else "??") + value
+    is_application = "/" in value or sum(ch.isdigit() for ch in value) > 7
+    return _field_query("pat", "ApplicationNumber" if is_application else "PatentNumber", value)
+
+
+DateField = Literal["application", "grant", "publication", "last_update"]
+
+# Which date each register can be filtered by. The first entry is the default.
+# Every field was measured against the source on 2026-12-25 (run 51827229277).
+_DATE_FIELDS: dict[str, dict[str, str]] = {
+    "trademark": {
+        "application": "tm:ApplicationDate",
+        "grant": "tm:RegistrationDate",
+        "last_update": "LastUpdate",
+    },
+    "patent": {
+        "application": "pat:ApplicationDate",
+        "grant": "pat:GrantDate",
+        "publication": "pat:PublicationDate",
+        "last_update": "LastUpdate",
+    },
+    "patent_publication": {"publication": "pub:PublicationDate", "last_update": "LastUpdate"},
+    "spc": {
+        "application": "spc:ApplicationDate",
+        "grant": "spc:GrantDate",
+        "publication": "spc:PublicationDate",
+        "last_update": "LastUpdate",
+    },
+}
 
 
 def _page_request(build, query_xml: str, page_size: int, page_token: Optional[str], **kw) -> str:
@@ -843,8 +883,8 @@ class TrademarkNumberInput(BaseModel):
     trademark_number: str = Field(
         ...,
         description=(
-            "Anmeldenummer der Marke, wie ein Suchtreffer sie unter ApplicationNumberText führt. "
-            "Nicht die Registernummer."
+            "Anmeldenummer mit Schrägstrich ('12345/2020') oder Markennummer ('123456'), wie ein "
+            "Suchtreffer sie unter ApplicationNumberText bzw. RegistrationNumber führt."
         ),
         min_length=1,
         max_length=50,
@@ -866,7 +906,7 @@ class TrademarkClassInput(BaseModel):
     )
     query: Optional[str] = Field(
         default=None,
-        description="Optionaler zusätzlicher Textfilter innerhalb der Klasse.",
+        description="Optionaler zusätzlicher Textfilter (Volltext) innerhalb der Klasse.",
     )
     page_size: int = Field(default=10, ge=1, le=50)
     page_token: Optional[str] = Field(default=None)
@@ -895,8 +935,9 @@ class PatentNumberInput(BaseModel):
     patent_number: str = Field(
         ...,
         description=(
-            "Anmeldenummer des Patents, wie ein Suchtreffer sie unter ApplicationNumberText führt. "
-            "Nicht die Patentnummer."
+            "Patentnummer ('CH123456', 'EP1234567') oder Anmeldenummer ('CH001234/2020', 'EP12345678'), wie "
+            "ein Suchtreffer sie unter PatentNumber bzw. ApplicationNumberText führt. Ohne Amtscode sind "
+            "mehrere Treffer möglich."
         ),
         min_length=1,
         max_length=50,
@@ -936,8 +977,25 @@ class DateRangeInput(BaseModel):
         description="Enddatum im ISO-Format YYYY-MM-DD (exklusive).",
         pattern=r"^\d{4}-\d{2}-\d{2}$",
     )
+    date_field: Optional[DateField] = Field(
+        default=None,
+        description=(
+            "Welches Datum im Bereich liegen muss: 'application' (Anmeldung), 'grant' (Eintragung/Erteilung), "
+            "'publication' (nicht für 'trademark') oder 'last_update' (letzte Änderung am Registereintrag). "
+            "Vorgabe: 'application'; bei 'patent_publication' 'publication', dort sonst nur 'last_update'."
+        ),
+    )
     page_size: int = Field(default=10, ge=1, le=50)
     page_token: Optional[str] = Field(default=None)
+
+    @model_validator(mode="after")
+    def _date_field_fits_register(self) -> "DateRangeInput":
+        allowed = _DATE_FIELDS[self.ip_type]
+        if self.date_field is not None and self.date_field not in allowed:
+            raise ValueError(
+                f"date_field '{self.date_field}' gibt es für '{self.ip_type}' nicht. Möglich: {', '.join(allowed)}."
+            )
+        return self
 
 
 class SpcSearchInput(BaseModel):
@@ -1026,9 +1084,7 @@ async def swiss_ip_search_trademarks_by_owner(
     Returns:
         str: Ergebnis mit source, total, count, results, next_page_token
     """
-    # Trademark owner fields are searched via Any (the API's full-text field
-    # covers holder/applicant names in the index).
-    query_xml = f"<Any>{_esc(params.owner_name)}</Any>"
+    query_xml = _field_query("tm", "Owner", params.owner_name)
     xml_body = _page_request(_build_trademark_search, query_xml, params.page_size, params.page_token)
     try:
         root = await _call_api(xml_body, ctx)
@@ -1050,24 +1106,24 @@ async def swiss_ip_search_trademarks_by_owner(
 )
 @traced_tool
 async def swiss_ip_get_trademark(params: TrademarkNumberInput, ctx: Optional[Context] = None) -> SearchEnvelope:
-    """Ruft eine bestimmte Schweizer Marke anhand der ANMELDENUMMER ab.
-    <use_case>Detail-Abruf einer Marke per Anmeldenummer.</use_case>
-    <important_notes>Exakter Lookup über die Anmeldenummer; bei unbekannter
-    Nummer match_type="none". Die REGISTERNUMMER fragt dieses Tool nicht ab
-    — dafür die Freitextsuche nutzen, die aber
-    über alle Felder sucht und mehrere Treffer liefern kann.</important_notes>
+    """Ruft eine bestimmte Schweizer Marke anhand ihrer Nummer ab.
+    <use_case>Detail-Abruf einer Marke per Anmelde- oder Markennummer.</use_case>
+    <important_notes>Exakter Lookup; bei unbekannter Nummer
+    match_type="none". Eine Nummer mit Schrägstrich gilt als Anmeldenummer,
+    sonst als Markennummer. Eine Markennummer kann mehrere Einträge treffen.</important_notes>
     Gibt detaillierten Datensatz inkl. Status, Waren-/Dienstleistungsklassen und Registrierungshistorie zurück.
 
     Args:
         params (TrademarkNumberInput): Enthält:
-            - trademark_number (str): Anmeldenummer der Marke, wie sie ein
-              Suchtreffer unter ApplicationNumber/ApplicationNumberText führt
+            - trademark_number (str): Anmeldenummer ('12345/2020') oder
+              Markennummer ('123456')
 
     Returns:
-        str: Ergebnis mit source, total, count, results (einzelner Eintrag), next_page_token
+        str: Ergebnis mit source, total, count, results, next_page_token
     """
-    query_xml = _number_query(params.trademark_number, NS_TM, "tm")
-    xml_body = _build_trademark_search(query_xml, page_size=1)
+    query_xml = _trademark_number_query(params.trademark_number)
+    # Not 1: a trademark number can match more than one record (measured: 2).
+    xml_body = _build_trademark_search(query_xml, page_size=10)
     try:
         root = await _call_api(xml_body, ctx)
         result = _parse_result_page(root)
@@ -1077,8 +1133,7 @@ async def swiss_ip_get_trademark(params: TrademarkNumberInput, ctx: Optional[Con
             result.suggestion = None
             result.message = (
                 f"Marke '{params.trademark_number}' nicht gefunden. Erwartet wird die "
-                "Anmeldenummer, wie ein Suchtreffer sie unter ApplicationNumberText führt; "
-                "die Registernummer fragt dieses Tool nicht ab."
+                "Anmeldenummer mit Schrägstrich ('12345/2020') oder die Markennummer ('123456')."
             )
         return result
     except Exception as e:
@@ -1115,7 +1170,7 @@ async def swiss_ip_search_trademarks_by_class(
         str: Ergebnis mit source, total, count, results, next_page_token
     """
     # Combine class filter with optional text query
-    class_query = f"<Any>Klasse {params.nice_class}</Any>"
+    class_query = _field_query("tm", "NiceClassification", str(params.nice_class))
     if params.query:
         query_xml = f"<And>{class_query}<Any>{_esc(params.query)}</Any></And>"
     else:
@@ -1185,23 +1240,23 @@ async def swiss_ip_search_patents(params: PatentSearchInput, ctx: Optional[Conte
 )
 @traced_tool
 async def swiss_ip_get_patent(params: PatentNumberInput, ctx: Optional[Context] = None) -> SearchEnvelope:
-    """Ruft ein bestimmtes Schweizer Patent anhand der ANMELDENUMMER ab.
-    <use_case>Detail-Abruf eines Patents per Anmeldenummer.</use_case>
-    <important_notes>Exakter Lookup über die Anmeldenummer; kein Fuzzy-Match.
-    Die PATENTNUMMER fragt dieses Tool nicht ab — dafür die Freitextsuche
-    nutzen, die aber über alle Felder sucht.</important_notes>
+    """Ruft ein bestimmtes Schweizer Patent anhand seiner Nummer ab.
+    <use_case>Detail-Abruf eines Patents per Patent- oder Anmeldenummer.</use_case>
+    <important_notes>Exakter Lookup, kein Fuzzy-Match. Ohne Amtscode (CH/EP)
+    können ein CH- und ein EP-Patent dieselbe Nummer tragen.</important_notes>
     Gibt vollständigen Datensatz inkl. IPC-Codes, Anmelder, Erfinder und Status zurück.
 
     Args:
         params (PatentNumberInput): Enthält:
-            - patent_number (str): Anmeldenummer, wie sie ein Suchtreffer
-              unter ApplicationNumber/ApplicationNumberText führt
+            - patent_number (str): Patentnummer ('CH123456', 'EP1234567') oder
+              Anmeldenummer ('CH001234/2020', 'EP12345678')
 
     Returns:
-        str: Ergebnis mit source, total, count, results (einzelner Eintrag), next_page_token
+        str: Ergebnis mit source, total, count, results, next_page_token
     """
-    query_xml = _number_query(params.patent_number, NS_PAT, "pat")
-    xml_body = _build_patent_search(query_xml, page_size=1)
+    query_xml = _patent_number_query(params.patent_number)
+    # Not 1: without an office code a CH and an EP patent can share a number.
+    xml_body = _build_patent_search(query_xml, page_size=10)
     try:
         root = await _call_api(xml_body, ctx)
         result = _parse_result_page(root)
@@ -1210,8 +1265,8 @@ async def swiss_ip_get_patent(params: PatentNumberInput, ctx: Optional[Context] 
             result.suggestion = None
             result.message = (
                 f"Patent '{params.patent_number}' nicht gefunden. Erwartet wird die "
-                "Anmeldenummer, wie ein Suchtreffer sie unter ApplicationNumberText führt; "
-                "die Patentnummer fragt dieses Tool nicht ab."
+                "Patentnummer ('CH123456', 'EP1234567') oder die Anmeldenummer "
+                "('CH001234/2020', 'EP12345678')."
             )
         return result
     except Exception as e:
@@ -1246,7 +1301,10 @@ async def swiss_ip_search_patents_by_applicant(
     Returns:
         str: Ergebnis mit source, total, count, results, next_page_token
     """
-    query_xml = f"<Any>{_esc(params.applicant_name)}</Any>"
+    query_xml = (
+        f"<Or>{_field_query('pat', 'Owner', params.applicant_name)}"
+        f"{_field_query('pat', 'Inventor', params.applicant_name)}</Or>"
+    )
     xml_body = _page_request(_build_patent_search, query_xml, params.page_size, params.page_token)
     try:
         root = await _call_api(xml_body, ctx)
@@ -1353,7 +1411,11 @@ async def swiss_ip_search_spc(params: SpcSearchInput, ctx: Optional[Context] = N
 async def swiss_ip_search_recent_filings(params: DateRangeInput, ctx: Optional[Context] = None) -> SearchEnvelope:
     """Durchsucht Schweizer IP-Eintragungen innerhalb eines Datumsbereichs.
     <use_case>Zeitraum-/Trendanalyse neuer IP-Eintragungen je Schutzrecht.</use_case>
-    <important_notes>date_to ist exklusiv; ip_type aus 4 Werten.</important_notes>
+    <important_notes>date_to ist exklusiv; ip_type aus 4 Werten. Gefiltert wird
+    nach Anmeldedatum (date_field ändert das). Patentanmeldungen erscheinen erst
+    mit ihrer Veröffentlichung im Register, in der Regel 18 Monate nach der
+    Anmeldung: Für die letzten Monate date_field='grant' oder 'publication'
+    verwenden.</important_notes>
     Unterstützt Marken, Patente, Patentpublikationen und ESZ.
 
     Args:
@@ -1361,13 +1423,16 @@ async def swiss_ip_search_recent_filings(params: DateRangeInput, ctx: Optional[C
             - ip_type (str): 'trademark', 'patent', 'patent_publication', 'spc'
             - date_from (str): Startdatum YYYY-MM-DD (inklusive)
             - date_to (str): Enddatum YYYY-MM-DD (exklusive)
+            - date_field (str): 'application', 'grant', 'publication', 'last_update'
             - page_size (int): Ergebnisse pro Seite
             - page_token (str): Paginierungs-Token
 
     Returns:
         str: Ergebnis mit source, total, count, results, next_page_token, date_range
     """
-    query_xml = f'<LastUpdate from="{_esc(params.date_from)}" to="{_esc(params.date_to)}"/>'
+    fields = _DATE_FIELDS[params.ip_type]
+    date_field = params.date_field or next(iter(fields))
+    query_xml = f'<{fields[date_field]} from="{_esc(params.date_from)}" to="{_esc(params.date_to)}"/>'
 
     try:
         if params.ip_type == "trademark":
@@ -1385,6 +1450,7 @@ async def swiss_ip_search_recent_filings(params: DateRangeInput, ctx: Optional[C
             "from": params.date_from,
             "to": params.date_to,
             "ip_type": params.ip_type,
+            "date_field": date_field,
         }
         return result
     except Exception as e:
@@ -1484,7 +1550,8 @@ def recent_ip_filings_report(ip_type: str, date_from: str, date_to: str) -> str:
     """Report über neue IP-Eintragungen in einem Zeitraum."""
     return (
         f"Liste die neuen {ip_type}-Eintragungen zwischen {date_from} und "
-        f"{date_to} (date_to exklusiv) via swiss_ip_search_recent_filings und "
+        f"{date_to} (date_to exklusiv) via swiss_ip_search_recent_filings (bei "
+        "Patenten mit date_field='grant', neue Anmeldungen sind noch nicht öffentlich) und "
         "fasse Anzahl, auffällige Anmelder und Themen zusammen."
     )
 
