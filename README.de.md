@@ -61,11 +61,11 @@ Die eigentliche Stärke liegt in der Sprachsteuerung. Statt manuell im Register 
 | Tool | Funktion |
 |------|---------|
 | `swiss_ip_search_trademarks` | Markensuche nach Freitext (Wildcard `*` möglich) |
-| `swiss_ip_get_trademark` | Marke anhand Registernummer abrufen |
+| `swiss_ip_get_trademark` | Marke anhand Anmeldenummer abrufen |
 | `swiss_ip_search_trademarks_by_owner` | Alle Marken eines Inhabers finden |
 | `swiss_ip_search_trademarks_by_class` | Marken nach Nizza-Klasse filtern |
 | `swiss_ip_search_patents` | Patentsuche nach Freitext |
-| `swiss_ip_get_patent` | Patent anhand Nummer abrufen |
+| `swiss_ip_get_patent` | Patent anhand Anmeldenummer abrufen |
 | `swiss_ip_search_patents_by_applicant` | Patente eines Anmelders oder Erfinders finden |
 | `swiss_ip_search_patent_publications` | Patentpublikationen durchsuchen |
 | `swiss_ip_search_spc` | ESZ/SPC-Suche (Pharma und Pflanzenschutz) |
@@ -347,7 +347,7 @@ und [`CHANGELOG.md`](CHANGELOG.md) gemeinsam bewegen.
 
 ## Datenquelle
 
-Alle Daten stammen aus der [IGE/IPI Swissreg Datadelivery API](https://www.swissreg.ch/public/apidocs/). Die API ist nach Unterzeichnung der Nutzungsbedingungen kostenlos, unterliegt aber einem monatlichen Datentransfer-Kontingent. Das verbleibende Kontingent lässt sich jederzeit mit dem Tool `swiss_ip_get_quota` prüfen.
+Alle Daten stammen aus der [IGE/IPI Swissreg Datadelivery API](https://www.swissreg.ch/public/apidocs/). Die API ist nach Unterzeichnung der Nutzungsbedingungen kostenlos, unterliegt aber einem Datentransfer-Kontingent (2 GiB Antwortdaten pro rollendes 24-Stunden-Fenster). Das verbleibende Kontingent lässt sich jederzeit mit dem Tool `swiss_ip_get_quota` prüfen.
 
 | Feld | Wert |
 |------|------|
@@ -363,7 +363,7 @@ Alle Daten stammen aus der [IGE/IPI Swissreg Datadelivery API](https://www.swiss
 
 - **Nur-Lesen:** Alle Tools führen authentifizierte POST-Anfragen an die Swissreg API durch — es werden keine Daten geschrieben, verändert oder gelöscht.
 - **Keine Personendaten:** Die API liefert öffentliche Registereinträge (Markennamen, Patentsachtitel, Anmelderorganisationen). Keine personenbezogenen Daten werden durch diesen Server verarbeitet oder gespeichert — ausser den Inhalten, die die IGE API in ihren öffentlichen Registern zurückgibt.
-- **Rate Limits & Kontingent:** Die IGE Swissreg API erzwingt ein monatliches Datentransfer-Kontingent pro Account. Mit dem Tool `swiss_ip_get_quota` lässt sich das verbleibende Kontingent prüfen. Der Server erzwingt ein 60-Sekunden-Timeout pro Anfrage. Für Erkundungsabfragen empfiehlt sich `page_size` ≤ 20.
+- **Rate Limits & Kontingent:** Die IGE Swissreg API erzwingt ein Datentransfer-Kontingent pro Account (2 GiB Antwortdaten pro rollendes 24-Stunden-Fenster). Mit dem Tool `swiss_ip_get_quota` lässt sich das verbleibende Kontingent prüfen. Der Server erzwingt ein 60-Sekunden-Timeout pro Anfrage. Für Erkundungsabfragen empfiehlt sich `page_size` ≤ 20.
 - **Authentifizierung:** Zugangsdaten (`IGE_USERNAME`, `IGE_PASSWORD`) werden zur Laufzeit aus Umgebungsvariablen gelesen und weder protokolliert noch gespeichert.
 - **Nutzungsbedingungen:** Die Daten unterliegen den [Nutzungsbedingungen der IGE Swissreg Datadelivery API](https://www.ige.ch/de/uebersicht-dienstleistungen/digitales-angebot/ip-daten/datenabgabe-api). Für den API-Zugang ist eine unterzeichnete Nutzungsvereinbarung mit dem IGE/IPI erforderlich.
 - **Adressliste ohne Zugangsdaten geprüft (2026-08-08).** Jede Adresse, der Keycloak-Realm und der `client_id`, die dieser Server baut, sind die, die die Quelle führt. Ein Nullbefund — und als solcher aufgezeichnet, denn ein Nullbefund, den niemand notiert hat, ist beim nächsten Durchgang keiner. Drei unabhängige Belege, weil einer nicht getragen hätte:

@@ -7,6 +7,29 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Behoben
 
+- **`swiss_ip_get_quota` lieferte nie eine Zahl.** Die Quelle fuehrt die Werte
+  in Attributen (`bytes`, `window`, `mode`), gelesen wurde nur Text: Heraus
+  kamen leere Zeichenketten. Die Form von `quota` ist jetzt je Elementname eine
+  Liste von Eintraegen, und eine Absage der Quelle ist ein Fehler statt eines
+  leeren Kontingents. Die Doku nannte das Kontingent monatlich; laut IGE sind
+  es 2 GiB je rollendes 24-Stunden-Fenster.
+
+- **Eine Absage der Quelle hiess «Konfigurationsfehler».** Sie heisst jetzt
+  «Fehler der Datenquelle». Ebenso eine unlesbare Token-Antwort, deren
+  Parser-Meldung zuvor durchgereicht wurde.
+
+- **`MCP_ALLOWED_ORIGINS` ohne `MCP_ALLOWED_HOSTS` sperrte alle aus** (421 auf
+  jede Anfrage). Am Loopback gelten jetzt die lokalen Hostnamen; bei anderer
+  Bind-Adresse bleibt die Host-Pruefung aus, und das Log warnt davor.
+
+- **Die Egress-Pruefung verlangt jetzt HTTPS**, wie `SECURITY.md` es schon
+  behauptete. Umgekehrt nannte `SECURITY.md` eine Pruefung der
+  Tool-Fingerprints beim Serverstart, die es nie gab; sie laeuft nur in der CI.
+
+- **Beschreibungen der Nummernsuche.** Beide Werkzeuge fragen die Anmeldenummer
+  ab; Parameterbeschreibung, README und Beispiele boten Register- und
+  Patentnummern an.
+
 - **Der Tool-Manifest-Test fiel mit `mcp` 2.4, ohne dass sich ein Tool
   geaendert hatte.** `mcp` 2.4 gibt die aus Feldnamen abgeleiteten Titel
   (`page_size` -> "Page Size") nicht mehr aus; damit wechselten alle elf
