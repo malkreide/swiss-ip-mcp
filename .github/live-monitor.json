@@ -1,0 +1,8 @@
+{
+  "workflow": "live.yml",
+  "sources": [
+    "swissreg.ch (IGE/IPI)"
+  ],
+  "max_age_hours": 192,
+  "expected_cron": "0 3 * * 1"
+}
