@@ -30,7 +30,7 @@ ab. Bereits umgesetzte Härtungsmassnahmen:
 | Fehler | Maskierte, verständliche Meldungen an das Modell; rohe Upstream-Bodies und Stacktraces werden ausschliesslich nach stderr geloggt (OBS-002) |
 | Stdout | Reserviert für den JSON-RPC-Stream; Logging fest auf stderr (OBS-004) |
 | Secret-Scanning | Gitleaks-Secret-Scan-Workflow läuft in CI (SEC-013) |
-| Tool-Integrität | SHA-256-Tool-Hash-Pinning beim Start + in CI gegen `tool_manifest.json` verifiziert (SEC-022) |
+| Tool-Integrität | SHA-256-Tool-Hash-Pinning in der CI gegen `tool_manifest.json` verifiziert (SEC-022); beim Serverstart wird nicht geprüft |
 
 Den vollständigen Bericht finden Sie unter `audits/`, die Härtungshistorie in
 `CHANGELOG.md`.
@@ -59,7 +59,8 @@ Tool-Poisoning (bösartige Tool-Beschreibungen / Rug-Pulls) ist ein Lieferketten
 Host-seitiges Problem. Die Tool-Definitionen dieses Servers sind versionskontrolliert
 und werden aus diesem Repository ausgeliefert; es gibt keine dynamische/entfernte
 Tool-Registrierung. Lokal erkennt **SEC-022 Tool-Hash-Pinning** (`tool_manifest.json`)
-jegliche Veränderung der Tool-Oberfläche beim Start und in CI. Die serverübergreifende
+jegliche Veränderung der Tool-Oberfläche in der CI, bevor eine Änderung gemergt wird.
+Beim Serverstart wird nicht geprüft. Die serverübergreifende
 Poisoning-Erkennung bleibt eine Gateway-/Host-Verantwortung, die auf Portfolio-Ebene
 verfolgt wird.
 

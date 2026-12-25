@@ -449,7 +449,16 @@ Antwort und Anfrage. Was jetzt gilt, ist gemessen und in
 
 **Was es nicht gibt:** `Item`, `Meta/TotalCount`, `<Id>` als Feld für
 Registerdaten, `RegistrationNumber` oder `ApplicationNumberText` als
-Abfragefeld. Eine Marke ist nicht über ihre Registernummer nachschlagbar.
+Abfragefeld.
+
+**Die Feldliste steht in den XSD, und die sind öffentlich.** Hier stand, eine
+Marke sei nicht über ihre Registernummer nachschlagbar — geschlossen aus dem
+Schweigen zu `RegistrationNumber`. Das Feld heisst `TradeMarkNumber`
+(`https://schema.ige.ch/xml/datadelivery-trademark-1-0-0.xsd`, gelesen am
+25.12.2026); daneben stehen `Owner`, `NiceClassification`, `ApplicationDate`,
+bei Patenten `PatentNumber`, `Owner`, `Inventor`. Gegen die Quelle gemessen ist
+davon noch keines, und der Server nutzt sie noch nicht. Vor dem nächsten Raten
+bei Feldnamen zuerst das Schema lesen.
 
 Die Rechnung: Jede Antwort kam als `count: 0, total: null` an, auch die mit
 drei Sätzen und 201798 Treffern. Seite 2 war immer Seite 1.

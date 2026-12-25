@@ -78,8 +78,12 @@ ALLOWED_EGRESS_HOSTS = frozenset({"idp.ipi.ch", "www.swissreg.ch"})
 
 
 def _assert_host_allowed(url: str) -> None:
-    """Raise if `url`'s host is not on the egress allow-list (SEC-021)."""
-    host = (urlparse(url).hostname or "").lower()
+    """Raise unless `url` is HTTPS to a host on the egress allow-list (SEC-021)."""
+    parsed = urlparse(url)
+    if parsed.scheme != "https":
+        # Credentials and bearer token travel on these requests.
+        raise ValueError(f"Egress ohne HTTPS nicht erlaubt: {parsed.scheme!r}")
+    host = (parsed.hostname or "").lower()
     if host not in ALLOWED_EGRESS_HOSTS:
         raise ValueError(f"Egress zu nicht erlaubtem Host blockiert: {host!r}")
 
@@ -322,7 +326,8 @@ def _number_query(number: str, namespace: str, prefix: str) -> str:
     - The number goes in as plain text; a nested `ApplicationNumberText` child
       fails to parse.
     - `RegistrationNumber` does not exist as a query field, in either
-      namespace. A trademark cannot be looked up by its registration number.
+      namespace. The published schemas name the fields `tm:TradeMarkNumber`
+      and `pat:PatentNumber` instead; neither is measured or used here yet.
     - `<Any>` with a number does find something (397 and 2 hits), but that is
       full text across all fields, not identity — a silent imprecision if used
       as a substitute.
@@ -417,6 +422,15 @@ def _el_to_dict(el: ET.Element, depth: int = 0) -> dict | str:
     return result
 
 
+class SourceError(ValueError):
+    """The source did not fulfil the request, although it answered HTTP 200.
+
+    A type of its own because `_handle_error` reads a bare `ValueError` as a
+    problem with *our* configuration, and sent users looking for a fault in
+    their credentials when the source had rejected a query.
+    """
+
+
 def _result_element(root: ET.Element) -> Optional[ET.Element]:
     """The single `Result` element of a response, or None if there is none."""
     for el in root.iter():
@@ -446,13 +460,32 @@ def _assert_result_ok(root: ET.Element) -> None:
     """
     result = _result_element(root)
     if result is None:
-        raise ValueError("Antwort ohne Result-Element — die Quelle hat nicht geantwortet, wie sie soll")
+        raise SourceError("Antwort ohne Result-Element — die Quelle hat nicht geantwortet, wie sie soll")
     if (result.get("success") or "").strip().lower() == "false":
         meldungen = [
             f"{el.get('level') or '?'}/{el.get('code') or '?'}: {_text(el)}" for el in _find_all(root, "LogEntry")
         ]
         grund = "; ".join(meldungen) if meldungen else "ohne Log-Eintrag"
-        raise ValueError(f"Die Quelle hat die Anfrage abgelehnt (success=false) — {grund}")
+        raise SourceError(f"Die Quelle hat die Anfrage abgelehnt (success=false) — {grund}")
+
+
+def _quota_status(root: ET.Element) -> dict[str, list[dict[str, str]]]:
+    """The quota figures, keyed by the schema's element names.
+
+    `QuotaStatus` carries every figure in **attributes** (`bytes`, `window`,
+    `mode`); its elements have no text. `_el_to_dict` reads text only, so this
+    tool returned empty strings for a response that held all the numbers. Seen
+    in the recorded `tests/fixtures/live/quota.xml`, and the published schema
+    (`datadelivery-quota-1-0-0.xsd`) defines no text content either.
+    """
+    _assert_result_ok(root)
+    quota: dict[str, list[dict[str, str]]] = {}
+    for status in _find_all(root, "QuotaStatus"):
+        for entry in status:
+            quota.setdefault(_local(entry.tag), []).append({_local(k): v for k, v in entry.attrib.items()})
+    if not quota:
+        raise SourceError("Antwort ohne Kontingent-Angaben")
+    return quota
 
 
 def _records(root: ET.Element) -> list[ET.Element]:
@@ -554,6 +587,14 @@ def _handle_error(e: Exception) -> str:
     reprs — is logged server-side only. The returned string never carries
     internals (stack traces, raw API bodies) to the client / LLM.
     """
+    if isinstance(e, SourceError):
+        # The source's own words about our request — an answer, not internals.
+        logger.warning("source_rejected_request", reason=str(e))
+        return f"Fehler der Datenquelle: {e}"
+    if isinstance(e, (ET.ParseError, json.JSONDecodeError)):
+        # JSONDecodeError is a ValueError and would read as a config error.
+        logger.error("source_response_unreadable", error_type=type(e).__name__, exc_info=True)
+        return "Fehler der Datenquelle: Die Antwort war nicht lesbar. Details stehen im Server-Log."
     if isinstance(e, ValueError):
         # Raised by our own config check with a deliberate, safe help text
         # (missing IGE credentials) — no internals, keep it verbatim.
@@ -668,11 +709,25 @@ def _transport_security() -> Optional[TransportSecuritySettings]:
     Active only when an allow-list is configured via env, so local stdio use
     stays zero-config. In cloud deployments set MCP_ALLOWED_HOSTS /
     MCP_ALLOWED_ORIGINS to your public host(s).
+
+    With origins alone there is no host list to check against, and the SDK
+    reads an empty one as «no host is allowed»: every request, health probes
+    aside, came back 421. A loopback bind has a known host list; for any other
+    bind the check stays off, which is what the README documents for an unset
+    MCP_ALLOWED_HOSTS, and the log says so. CORS still applies the origins.
     """
     hosts = _csv_env("MCP_ALLOWED_HOSTS")
     origins = _csv_env("MCP_ALLOWED_ORIGINS")
     if not hosts and not origins:
         return None
+    if not hosts:
+        if _env_host() not in ("127.0.0.1", "localhost", "::1"):
+            logger.warning(
+                "dns_rebinding_protection_off",
+                hint="MCP_ALLOWED_ORIGINS ohne MCP_ALLOWED_HOSTS: nur CORS aktiv, keine Host-Pruefung",
+            )
+            return None
+        hosts = [h for name in ("127.0.0.1", "localhost", "[::1]") for h in (name, f"{name}:*")]
     return TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
         allowed_hosts=hosts,
@@ -787,7 +842,10 @@ class TrademarkNumberInput(BaseModel):
 
     trademark_number: str = Field(
         ...,
-        description=("Schweizer Marken-Anmelde- oder Registernummer. Beispiele: 'P-756123', '756123'."),
+        description=(
+            "Anmeldenummer der Marke, wie ein Suchtreffer sie unter ApplicationNumberText führt. "
+            "Nicht die Registernummer."
+        ),
         min_length=1,
         max_length=50,
     )
@@ -836,7 +894,10 @@ class PatentNumberInput(BaseModel):
 
     patent_number: str = Field(
         ...,
-        description=("Schweizer Patentnummer. Beispiele: 'CH123456', '123456'."),
+        description=(
+            "Anmeldenummer des Patents, wie ein Suchtreffer sie unter ApplicationNumberText führt. "
+            "Nicht die Patentnummer."
+        ),
         min_length=1,
         max_length=50,
     )
@@ -992,8 +1053,8 @@ async def swiss_ip_get_trademark(params: TrademarkNumberInput, ctx: Optional[Con
     """Ruft eine bestimmte Schweizer Marke anhand der ANMELDENUMMER ab.
     <use_case>Detail-Abruf einer Marke per Anmeldenummer.</use_case>
     <important_notes>Exakter Lookup über die Anmeldenummer; bei unbekannter
-    Nummer match_type="none". Die REGISTERNUMMER ist kein Abfragefeld der
-    Quelle (gemessen am 4.10.2026) — dafür die Freitextsuche nutzen, die aber
+    Nummer match_type="none". Die REGISTERNUMMER fragt dieses Tool nicht ab
+    — dafür die Freitextsuche nutzen, die aber
     über alle Felder sucht und mehrere Treffer liefern kann.</important_notes>
     Gibt detaillierten Datensatz inkl. Status, Waren-/Dienstleistungsklassen und Registrierungshistorie zurück.
 
@@ -1017,7 +1078,7 @@ async def swiss_ip_get_trademark(params: TrademarkNumberInput, ctx: Optional[Con
             result.message = (
                 f"Marke '{params.trademark_number}' nicht gefunden. Erwartet wird die "
                 "Anmeldenummer, wie ein Suchtreffer sie unter ApplicationNumberText führt; "
-                "die Registernummer ist kein Abfragefeld der Quelle."
+                "die Registernummer fragt dieses Tool nicht ab."
             )
         return result
     except Exception as e:
@@ -1124,14 +1185,17 @@ async def swiss_ip_search_patents(params: PatentSearchInput, ctx: Optional[Conte
 )
 @traced_tool
 async def swiss_ip_get_patent(params: PatentNumberInput, ctx: Optional[Context] = None) -> SearchEnvelope:
-    """Ruft ein bestimmtes Schweizer Patent anhand seiner Nummer ab.
-    <use_case>Detail-Abruf eines Patents per Nummer.</use_case>
-    <important_notes>Exakter Lookup; kein Fuzzy-Match.</important_notes>
+    """Ruft ein bestimmtes Schweizer Patent anhand der ANMELDENUMMER ab.
+    <use_case>Detail-Abruf eines Patents per Anmeldenummer.</use_case>
+    <important_notes>Exakter Lookup über die Anmeldenummer; kein Fuzzy-Match.
+    Die PATENTNUMMER fragt dieses Tool nicht ab — dafür die Freitextsuche
+    nutzen, die aber über alle Felder sucht.</important_notes>
     Gibt vollständigen Datensatz inkl. IPC-Codes, Anmelder, Erfinder und Status zurück.
 
     Args:
         params (PatentNumberInput): Enthält:
-            - patent_number (str): Schweizer Patentnummer, z.B. 'CH123456'
+            - patent_number (str): Anmeldenummer, wie sie ein Suchtreffer
+              unter ApplicationNumber/ApplicationNumberText führt
 
     Returns:
         str: Ergebnis mit source, total, count, results (einzelner Eintrag), next_page_token
@@ -1145,7 +1209,9 @@ async def swiss_ip_get_patent(params: PatentNumberInput, ctx: Optional[Context] 
             # Valid empty result, not an execution error (OBS-001).
             result.suggestion = None
             result.message = (
-                f"Patent '{params.patent_number}' nicht gefunden. Bitte Format prüfen (z.B. 'CH700123' oder '700123')."
+                f"Patent '{params.patent_number}' nicht gefunden. Erwartet wird die "
+                "Anmeldenummer, wie ein Suchtreffer sie unter ApplicationNumberText führt; "
+                "die Patentnummer fragt dieses Tool nicht ab."
             )
         return result
     except Exception as e:
@@ -1339,17 +1405,15 @@ async def swiss_ip_search_recent_filings(params: DateRangeInput, ctx: Optional[C
 async def swiss_ip_get_quota(ctx: Optional[Context] = None) -> QuotaEnvelope:
     """Prüft das verbleibende Datentransfer-Kontingent der IGE Swissreg API.
     <use_case>Betriebsueberwachung: verbleibendes API-Kontingent pruefen.</use_case>
-    Die API hat ein monatliches Kontingent. Damit lässt sich die Nutzung überwachen.
+    Das Kontingent gilt für ein rollendes 24-Stunden-Fenster (laut IGE 2 GiB Antwortdaten).
 
     Returns:
-        str: JSON mit Kontingent-Details inkl. genutztem und verbleibendem Volumen
+        str: JSON mit Kontingent-Details; genutztes (mode=USED) und verbleibendes
+            (mode=REMAINING) Volumen in Bytes je Zeitfenster
     """
     try:
         root = await _call_api(_quota_request(), ctx)
-        quota_dict = _el_to_dict(root)
-        if not isinstance(quota_dict, dict):
-            quota_dict = {"value": quota_dict}
-        return QuotaEnvelope(source=_PROVENANCE, quota=quota_dict)
+        return QuotaEnvelope(source=_PROVENANCE, quota=_quota_status(root))
     except Exception as e:
         raise ToolError(_handle_error(e)) from e
 

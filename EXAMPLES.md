@@ -26,9 +26,9 @@ Warum nützlich: Zeigt das Marken-Portfolio einer öffentlichen Trägerschaft �
 → `swiss_ip_search_trademarks(query="Förderverein*")`
 Warum nützlich: Eine Schulgemeinde oder ein Elternverein kann vor der Wahl eines Namens oder Logos prüfen, ob ähnliche Bezeichnungen bereits registriert sind — vermeidet spätere rechtliche Probleme.
 
-**«Zu welcher Marke gehört diese Registernummer, die auf einem Produkt steht?»**
+**«Welche Marke steht hinter dieser Anmeldenummer?»**
 **API-Key nötig:** Ja
-→ `swiss_ip_get_trademark(trademark_number="P-756123")`
+→ `swiss_ip_get_trademark(trademark_number="<ApplicationNumberText aus einem Suchtreffer>")`
 Warum nützlich: Ein exakter Nummern-Lookup liefert Status, Inhaber und Waren-/Dienstleistungsklassen — nützlich, um die Herkunft einer Marke transparent nachzuvollziehen.
 
 ## 🗳️ Bevölkerung & öffentliches Interesse
@@ -50,7 +50,7 @@ Warum nützlich: Der Datumsbereichs-Filter erlaubt Trend- und Zeitraumanalysen �
 → `swiss_ip_search_trademarks_by_owner(owner_name="Roche*")`
 → `swiss_ip_search_patents_by_applicant(applicant_name="Roche*")`
 → `swiss_ip_get_quota()` (verbleibendes Kontingent überwachen)
-Warum nützlich: Kombiniert Marken- und Patentrecherche zu einem vollständigen IP-Profil; die Quota-Abfrage hält die Nutzung innerhalb des monatlichen IGE-Kontingents — reproduzierbar dank typisiertem Response-Envelope.
+Warum nützlich: Kombiniert Marken- und Patentrecherche zu einem vollständigen IP-Profil; die Quota-Abfrage hält die Nutzung innerhalb des IGE-Kontingents (24-Stunden-Fenster) — reproduzierbar dank typisiertem Response-Envelope.
 
 **«Portfolio-Kombination: geschützte Bezeichnung prüfen und die zugehörige Behörde amtlich benennen.»**
 **API-Key nötig:** Ja (für termdat-mcp separat keine Zugangsdaten nötig)
@@ -63,11 +63,11 @@ Warum nützlich: swiss-ip-mcp klärt den markenrechtlichen Status, termdat-mcp d
 | Ich möchte… | Tool(s) | Auth nötig? |
 |---|---|---|
 | Marken per Freitext suchen (Wildcard `*`) | `swiss_ip_search_trademarks` | Ja |
-| Eine Marke über ihre Registernummer abrufen | `swiss_ip_get_trademark` | Ja |
+| Eine Marke über ihre Anmeldenummer abrufen | `swiss_ip_get_trademark` | Ja |
 | Alle Marken eines Inhabers/Anmelders finden | `swiss_ip_search_trademarks_by_owner` | Ja |
 | Marken nach Nizza-Klasse (1–45) filtern | `swiss_ip_search_trademarks_by_class` | Ja |
 | Patente per Freitext suchen | `swiss_ip_search_patents` | Ja |
-| Ein Patent über seine Nummer abrufen | `swiss_ip_get_patent` | Ja |
+| Ein Patent über seine Anmeldenummer abrufen | `swiss_ip_get_patent` | Ja |
 | Patente nach Anmelder oder Erfinder finden | `swiss_ip_search_patents_by_applicant` | Ja |
 | Offizielle Patentpublikationen durchsuchen | `swiss_ip_search_patent_publications` | Ja |
 | Ergänzende Schutzzertifikate (ESZ/SPC) suchen | `swiss_ip_search_spc` | Ja |

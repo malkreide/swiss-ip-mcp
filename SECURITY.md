@@ -30,7 +30,7 @@ place:
 | Errors | Masked, user-friendly messages to the model; raw upstream bodies and stack traces logged to stderr only (OBS-002) |
 | Stdout | Reserved for the JSON-RPC stream; logging pinned to stderr (OBS-004) |
 | Secret scanning | Gitleaks secret-scan workflow runs in CI (SEC-013) |
-| Tool integrity | SHA-256 tool-hash pinning verified at startup + in CI against `tool_manifest.json` (SEC-022) |
+| Tool integrity | SHA-256 tool-hash pinning verified in CI against `tool_manifest.json` (SEC-022); there is no check at server startup |
 
 See `audits/` for the full report and `CHANGELOG.md` for the hardening history.
 
@@ -57,8 +57,9 @@ Tool-poisoning (malicious tool descriptions / rug-pulls) is a supply-chain and
 host-side concern. This server's tool definitions are version-controlled and
 shipped from this repository; there is no dynamic/remote tool registration.
 Locally, **SEC-022 tool-hash pinning** (`tool_manifest.json`) detects any drift
-in the tool surface at startup and in CI. Cross-server poisoning detection
-remains a gateway/host responsibility tracked at the portfolio level.
+in the tool surface in CI, before a change is merged. It is not checked when the
+server starts. Cross-server poisoning detection remains a
+gateway/host responsibility tracked at the portfolio level.
 
 ## Re-evaluation triggers
 

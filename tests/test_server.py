@@ -7,6 +7,7 @@ and are skipped automatically unless IGE_USERNAME *and* IGE_PASSWORD are set.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -16,8 +17,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import pytest_asyncio
+from mcp.server.mcpserver.exceptions import ToolError
 
 from swiss_ip_mcp.server import (
+    _assert_result_ok,
     _build_patent_pub_search,
     _build_patent_search,
     _build_spc_search,
@@ -131,11 +134,13 @@ java.lang.IllegalArgumentException: could not parse the action PatentPublication
 
 SAMPLE_QUOTA_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <ApiResponse xmlns="urn:ige:schema:xsd:datadeliverycore-1.0.0">
-  <Quota>
-    <Used>1024</Used>
-    <Limit>104857600</Limit>
-    <Remaining>104856576</Remaining>
-  </Quota>
+  <Result success="true"><Data role="quota">
+    <QuotaStatus xmlns="urn:ige:schema:xsd:datadeliveryquota-1.0.0">
+      <DataPerTimeWindowQuota id="data" window="PT24H" bytes="2147483648"/>
+      <DataPerTimeWindow ref="data" mode="USED" bytes="1024"/>
+      <DataPerTimeWindow ref="data" mode="REMAINING" bytes="2147482624"/>
+    </QuotaStatus>
+  </Data></Result>
 </ApiResponse>"""
 
 
@@ -260,6 +265,24 @@ class TestErrorHandler:
         msg = _handle_error(ValueError("missing credentials"))
         assert "Konfigurationsfehler" in msg
         assert "missing credentials" in msg
+
+    def test_source_rejection_is_not_a_config_error(self):
+        # Die Quelle lehnt ab (HTTP 200, success=false): Wer dann
+        # «Konfigurationsfehler» liest, sucht den Fehler bei seinen Zugangsdaten.
+        root = ET.parse(_LIVE_FIXTURES / "patent-publication-search.xml").getroot()
+        with pytest.raises(ValueError) as ei:
+            _assert_result_ok(root)
+        msg = _handle_error(ei.value)
+        assert "Konfigurationsfehler" not in msg
+        assert "Datenquelle" in msg
+        assert "FAIL_PARSE" in msg
+
+    @pytest.mark.parametrize("parse", [ET.fromstring, json.loads])
+    def test_unreadable_response_is_masked(self, parse):
+        with pytest.raises((ET.ParseError, ValueError)) as ei:
+            parse("<html>Wartung")
+        msg = _handle_error(ei.value)
+        assert msg.startswith("Fehler der Datenquelle: Die Antwort war nicht lesbar")
 
     def test_timeout(self):
         import httpx
@@ -510,7 +533,27 @@ class TestCrossDomainTools:
         with patch("swiss_ip_mcp.server._call_api", new=AsyncMock(return_value=root)):
             result_str = await swiss_ip_get_quota()
             result = result_str.model_dump(exclude_none=True)
-            assert result  # non-empty dict
+            assert result["quota"]["DataPerTimeWindow"][0]["bytes"] == "1024"
+
+    @pytest.mark.asyncio
+    async def test_get_quota_gegen_aufzeichnung(self):
+        # Alle Zahlen stehen in Attributen; bis zum 25.12.2026 kamen hier
+        # fuenf leere Zeichenketten heraus.
+        with patch("swiss_ip_mcp.server._call_api", new=AsyncMock(return_value=_fixture("quota.xml"))):
+            quota = (await swiss_ip_get_quota()).quota
+        assert quota["DataPerTimeWindowQuota"][0] == {"id": "data", "window": "PT24H", "bytes": "2147483648"}
+        assert {"ref": "data", "mode": "REMAINING", "bytes": "2146366659"} in quota["DataPerTimeWindow"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("name", "grund"),
+        [("patent-publication-search.xml", "FAIL_PARSE"), ("trademark-by-number.xml", "ohne Kontingent-Angaben")],
+    )
+    async def test_get_quota_ohne_angaben_ist_ein_fehler(self, name, grund):
+        # Eine Absage und eine Antwort ohne QuotaStatus sind kein Kontingent.
+        with patch("swiss_ip_mcp.server._call_api", new=AsyncMock(return_value=_fixture(name))):
+            with pytest.raises(ToolError, match=f"Datenquelle.*{grund}"):
+                await swiss_ip_get_quota()
 
 
 # ---------------------------------------------------------------------------
@@ -945,6 +988,39 @@ class TestTransportConfig:
         assert sec.enable_dns_rebinding_protection is True
         assert "swiss-ip.example.ch" in sec.allowed_hosts
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("bind", ["127.0.0.1", "0.0.0.0"])
+    async def test_origins_alone_do_not_lock_everyone_out(self, monkeypatch, bind):
+        # Durch den zusammengebauten ASGI-Stack, weil die Absage (421) vom SDK
+        # kommt und an den Settings allein nicht zu sehen ist.
+        import httpx
+
+        import swiss_ip_mcp.server as srv
+
+        monkeypatch.setenv("MCP_HOST", bind)
+        monkeypatch.setenv("MCP_ALLOWED_ORIGINS", "https://client.example")
+        monkeypatch.delenv("MCP_ALLOWED_HOSTS", raising=False)
+        app = srv._build_http_app("streamable-http")
+        host = "127.0.0.1:8000" if bind == "127.0.0.1" else "swiss-ip.example.ch"
+        body = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "t", "version": "1"},
+            },
+        }
+        headers = {"Origin": "https://client.example", "Accept": "application/json, text/event-stream"}
+        async with srv.mcp.session_manager.run():
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url=f"http://{host}") as client:
+                assert (await client.post("/mcp", headers=headers, json=body)).status_code == 200
+                fremd = await client.post("/mcp", headers={**headers, "Host": "evil.example"}, json=body)
+        # Am Loopback bleibt der Schutz gegen DNS-Rebinding an.
+        assert fremd.status_code == (421 if bind == "127.0.0.1" else 200)
+
 
 # ---------------------------------------------------------------------------
 # Unit tests – HTTP serving wires CORS + binding warning (SDK-004, SEC-016)
@@ -1199,12 +1275,19 @@ class TestEgressAllowList:
         import swiss_ip_mcp.server as srv
 
         for bad in (
-            "http://169.254.169.254/latest/meta-data/",
+            "https://169.254.169.254/latest/meta-data/",
             "https://evil.example/x",
             "https://idp.ipi.ch.evil.example/x",
         ):
             with pytest.raises(ValueError, match="nicht erlaubt"):
                 srv._assert_host_allowed(bad)
+
+    def test_blocks_plain_http_to_allowed_host(self):
+        # Auf diesen Anfragen reisen Zugangsdaten und Token.
+        import swiss_ip_mcp.server as srv
+
+        with pytest.raises(ValueError, match="HTTPS"):
+            srv._assert_host_allowed("http://www.swissreg.ch/public/api/v1")
 
 
 class TestToolManifest:

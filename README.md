@@ -61,11 +61,11 @@ The real power is natural language. Instead of manually searching the register, 
 | Tool | Function |
 |------|---------|
 | `swiss_ip_search_trademarks` | Free-text trademark search (wildcard `*` supported) |
-| `swiss_ip_get_trademark` | Retrieve a trademark by registration number |
+| `swiss_ip_get_trademark` | Retrieve a trademark by application number |
 | `swiss_ip_search_trademarks_by_owner` | Find all trademarks held by a given owner |
 | `swiss_ip_search_trademarks_by_class` | Filter trademarks by Nice classification class |
 | `swiss_ip_search_patents` | Free-text patent search |
-| `swiss_ip_get_patent` | Retrieve a patent by number |
+| `swiss_ip_get_patent` | Retrieve a patent by application number |
 | `swiss_ip_search_patents_by_applicant` | Find patents by applicant or inventor name |
 | `swiss_ip_search_patent_publications` | Search patent publications |
 | `swiss_ip_search_spc` | SPC/ESZ search (pharma and plant protection) |
@@ -354,7 +354,7 @@ then move the constant, this section, `README.de.md` and
 
 ## Data Source
 
-All data is provided by the [IGE/IPI Swissreg Datadelivery API](https://www.swissreg.ch/public/apidocs/). The API is free after signing the usage terms, subject to a monthly data transfer quota. Check your remaining quota at any time using the `swiss_ip_get_quota` tool.
+All data is provided by the [IGE/IPI Swissreg Datadelivery API](https://www.swissreg.ch/public/apidocs/). The API is free after signing the usage terms, subject to a data transfer quota (2 GiB of response data per rolling 24 hours). Check your remaining quota at any time using the `swiss_ip_get_quota` tool.
 
 | Field | Value |
 |-------|-------|
@@ -372,7 +372,7 @@ URL, license) so downstream consumers retain attribution. The result envelope is
 
 - **Read-only:** All tools perform authenticated POST requests to the Swissreg API — no data is written, modified, or deleted on any system.
 - **No personal data:** The API returns public IP register entries (trademark names, patent titles, applicant organisations). No personally identifiable information (PII) is processed or stored by this server beyond what the IGE API returns in its public records.
-- **Rate limits & quota:** The IGE Swissreg API enforces a monthly data transfer quota per account. Use the `swiss_ip_get_quota` tool to monitor remaining quota. The server enforces a 60s timeout per request. Avoid large `page_size` values (>20) for exploratory queries.
+- **Rate limits & quota:** The IGE Swissreg API enforces a data transfer quota per account (2 GiB of response data per rolling 24 hours). Use the `swiss_ip_get_quota` tool to monitor remaining quota. The server enforces a 60s timeout per request. Avoid large `page_size` values (>20) for exploratory queries.
 - **Authentication:** Credentials (`IGE_USERNAME`, `IGE_PASSWORD`) are read from environment variables at runtime and never logged or persisted.
 - **Terms of service:** Data is subject to the [IGE Swissreg Datadelivery API terms of use](https://www.ige.ch/en/services/digital-resources/ip-data/data-delivery-api). A signed usage agreement with IGE/IPI is required before API access is granted.
 - **Address list verified without credentials (2026-08-08).** Every address, the Keycloak realm and the `client_id` this server builds are the ones the source publishes. A null result — and recorded as one, because a null result nobody wrote down is not one on the next pass. Three independent proofs, because one would not have carried:
