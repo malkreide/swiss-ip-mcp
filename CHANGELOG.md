@@ -5,6 +5,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-25
+
+**Wer 1.2.0 oder aelter einsetzt, sollte aktualisieren:** Dort liefert jedes
+Suchwerkzeug null Treffer, und das sieht aus wie «nichts gefunden». Frueher
+damit festgestellte Fehlanzeigen, etwa zur Verfuegbarkeit einer Marke, sind
+nicht belastbar.
+
 ### Geaendert
 
 - **`swiss_ip_search_recent_filings` filtert nach dem Anmeldedatum** statt nach
@@ -44,10 +51,6 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   behauptete. Umgekehrt nannte `SECURITY.md` eine Pruefung der
   Tool-Fingerprints beim Serverstart, die es nie gab; sie laeuft nur in der CI.
 
-- **Beschreibungen der Nummernsuche.** Beide Werkzeuge fragen die Anmeldenummer
-  ab; Parameterbeschreibung, README und Beispiele boten Register- und
-  Patentnummern an.
-
 - **Der Tool-Manifest-Test fiel mit `mcp` 2.4, ohne dass sich ein Tool
   geaendert hatte.** `mcp` 2.4 gibt die aus Feldnamen abgeleiteten Titel
   (`page_size` -> "Page Size") nicht mehr aus; damit wechselten alle elf
@@ -75,12 +78,6 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   es selbst (`Maybe misspelled? - {...datadeliverytrademark-1.0.0}
   ApplicationNumber`). So gefahren liefert jedes der drei Register genau einen
   Satz.
-
-  **Achtung, geaenderter Vertrag:** Abfragbar ist die **Anmeldenummer**.
-  `RegistrationNumber` existiert in keinem Namespace als Abfragefeld; eine
-  Marke laesst sich nicht über ihre Registernummer nachschlagen. Die
-  Werkzeugbeschreibung sagt das jetzt, statt eine Registernummer anzubieten,
-  die nie funktioniert hat.
 
 - **Die Publikationssuche war seit je unbenutzbar.**
   `swiss_ip_search_patent_publications` baute ihr Request-Element im
@@ -111,14 +108,6 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `could not parse the action PatentPublicationSearch` bekommt und als
   «nichts gefunden» weitergab. `success="false"` fuehrt jetzt zu einem Fehler,
   der den Log-Grund nennt.
-
-### Geaendert
-
-- **`next_page_token` ist bis auf Weiteres immer `null`.** Der Token steht im
-  Textinhalt von `Continuations/Continuation`; ihn als `<Page token="...">`
-  zurueckzugeben ist nicht der dokumentierte Weg, und gemessen am 4.10.2026
-  lieferte Seite 2 dieselben Saetze wie Seite 1. Ein Token, der die erste Seite
-  endlos wiederholt, ist schaedlicher als keiner. Die Pagination folgt separat.
 
 ### Hinzugefuegt
 
