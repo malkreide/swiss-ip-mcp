@@ -7,6 +7,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Behoben
 
+- **Der Tool-Manifest-Test fiel mit `mcp` 2.4, ohne dass sich ein Tool
+  geaendert hatte.** `mcp` 2.4 gibt die aus Feldnamen abgeleiteten Titel
+  (`page_size` -> "Page Size") nicht mehr aus; damit wechselten alle elf
+  Fingerprints. Gemessen am 25.12.2026, 2.3.0 gegen 2.4.1: In den
+  Eingabeschemas fehlen 43 solche Titel, sonst ist nichts anders. Der
+  Fingerprint laesst abgeleitete Titel jetzt weg und ist unter beiden Versionen
+  gleich; von Hand gesetzte Titel bleiben gepinnt. `tool_manifest.json` ist
+  deshalb einmalig neu erzeugt — die Tool-Definitionen sind unveraendert.
+
 - **Die Pagination wiederholte endlos die erste Seite.** Der
   Fortsetzungs-Token steht im Textinhalt von `Continuations/Continuation`, und
   dieser Server gab ihn als `<Page token="...">` zurueck. Die Quelle ignoriert

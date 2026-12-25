@@ -23,6 +23,37 @@ from typing import Any
 TOOL_NAMESPACE_PREFIX = "swiss_ip_"
 
 
+def _drop_generated_titles(schema: Any, generated: str | None = None) -> Any:
+    """Copy of a JSON schema without the titles pydantic derives from names.
+
+    ``mcp`` 2.4 stopped emitting them (``page_size`` -> "Page Size"), which
+    changed every hash without any contract change. Only a title that equals the
+    derived one is dropped: it repeats the property name and says nothing new. A
+    hand-written title is text the model reads and stays pinned.
+    """
+    if isinstance(schema, list):
+        return [_drop_generated_titles(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    result = {}
+    for key, value in schema.items():
+        if key == "title" and generated is not None and value == generated:
+            continue
+        if key == "properties" and isinstance(value, dict):
+            # Keys in here are parameter names, not keywords: a parameter that
+            # is itself called "title" must survive.
+            result[key] = {
+                name: _drop_generated_titles(sub, name.title().replace("_", " ").strip()) for name, sub in value.items()
+            }
+        elif key == "$defs" and isinstance(value, dict):
+            result[key] = {name: _drop_generated_titles(sub) for name, sub in value.items()}
+        elif key in ("default", "const", "enum", "examples"):
+            result[key] = value  # data, not schema
+        else:
+            result[key] = _drop_generated_titles(value)
+    return result
+
+
 def fingerprint_tool(tool: Any) -> str:
     """Stable SHA-256 over a tool's externally visible definition.
 
@@ -39,7 +70,7 @@ def fingerprint_tool(tool: Any) -> str:
     payload = {
         "name": tool.name,
         "description": inspect.cleandoc(tool.description or ""),
-        "inputSchema": tool.input_schema,
+        "inputSchema": _drop_generated_titles(tool.input_schema, f"{tool.name}Arguments"),
         "annotations": annotations,
     }
     blob = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")

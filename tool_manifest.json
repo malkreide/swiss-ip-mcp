@@ -1,13 +1,13 @@
 {
-  "swiss_ip_get_patent": "a5bc669dd9453808f0c5710eba3d002b6413edc89f309c3f1222c068478d1bd6",
-  "swiss_ip_get_quota": "17eb853babada7a8ce302a8cb4871db4c35b20b23eb829698b5ff8b7222b440b",
-  "swiss_ip_get_trademark": "ff3b2552df191a1463e0fe6f871b9c9354fc07e99cc213b44c950bf0f47f3a66",
-  "swiss_ip_search_patent_publications": "d743eb3d5b7a33f6dded1585b123a79fd42350966ffbbe708d0f39c31273e57d",
-  "swiss_ip_search_patents": "a5dc91cce073936556ae48f1a118f056da3aa24a1c628a20370a73f630a4652f",
-  "swiss_ip_search_patents_by_applicant": "0bda4a4f0123d2898a053a0769943f6d7642d672bbbad040176aa739acfd51dd",
-  "swiss_ip_search_recent_filings": "dda57fbd9a0b947284f6899231ba23e8196154d4682fd88fb55d9003f451c822",
-  "swiss_ip_search_spc": "7512a18bf447aacc483b18ff09947061ec4ea263b43259ba2d22a007b7cd5514",
-  "swiss_ip_search_trademarks": "33e51299e32a7716e1f9a71a0ae1363935799cbaf5d2e80f049a635a5e541865",
-  "swiss_ip_search_trademarks_by_class": "f3b40697ec208ce1bfb4e4d9e540ee6d32ef2cb32b79d89364577bfa10b09350",
-  "swiss_ip_search_trademarks_by_owner": "7b782569e912844b7a98fa5de911aeaa6a9925452dc54d4c71946135a94322ab"
+  "swiss_ip_get_patent": "2b8ccd0c4cab4e3b071e4c5f1e33f0b54b832b0bd74be4296676b1930f97f93b",
+  "swiss_ip_get_quota": "d0e2919da9ecc2431ee54d298133545d41a9efc70a48fe1ba6ba872d91ddbbd3",
+  "swiss_ip_get_trademark": "fd12c3e51494477c74d64e820d481fdd02bc6ac5fce99685e12f67d5b8b97dd3",
+  "swiss_ip_search_patent_publications": "e61f69d1377eb9d3c27b716900398167acdd945c0fe65b78a99401d4554473f3",
+  "swiss_ip_search_patents": "85af5a9461afaf3614799b13cf24fac84624fb8d9a4ccead2020c4415b17812d",
+  "swiss_ip_search_patents_by_applicant": "38a07386a26a6528de34ec748c1ebfee85af9910e735b9c01fcc73b571a303ab",
+  "swiss_ip_search_recent_filings": "6ab9397525f7e363493d066b138cee592de3413c8ffe08fd19cbe508324e269b",
+  "swiss_ip_search_spc": "383d856400e7b1c0d13130d6ae05f7cb9584edda8f0336f6daeb9a9aa922b3af",
+  "swiss_ip_search_trademarks": "0296c8bd8583f48f875ea29d391612c1e6a32913759f48067ee8d79ee62c8df6",
+  "swiss_ip_search_trademarks_by_class": "71bdc4583c60fccd192fd522a887cea3051fb828cd196086a3078287c04966b5",
+  "swiss_ip_search_trademarks_by_owner": "9928f96bb51094b0448335b073a316ce4652c1ed9b894c26e1900ae0c43b6385"
 }
